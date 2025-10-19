@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+{% block title %}کتاب‌ها - Bücher{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h3>کتاب‌ها</h3>
+  <div>
+    <button id="refreshBtn" class="btn btn-sm btn-outline-secondary">بارگذاری مجدد</button>
+  </div>
+</div>
+
+<div class="row g-3" id="booksContainer">
+  <!-- کارت‌های کتاب اینجا اضافه می‌شوند -->
+</div>
+
+<nav class="mt-4">
+  <ul class="pagination" id="pagination"></ul>
+</nav>
+
+<!-- جزئیات در مودال -->
+<div class="modal fade" id="detailModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="detailTitle">جزئیات</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="بستن"></button>
+      </div>
+      <div class="modal-body" id="detailBody"></div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-bs-dismiss="modal">بستن</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const API_BASE = '/api/'; // اگر API در مسیر دیگری هست عوض کن
+const LIST_ENDPOINT = API_BASE + 'books/';
+let nextUrl = null, prevUrl = null;
+
+async function fetchBooks(url = LIST_ENDPOINT, params = {}) {
+  // اضافه کردن پارامتر سرچ از globalSearch
+  const q = document.getElementById('globalSearch').value.trim();
+  const u = new URL(url, window.location.origin);
+  if (q) u.searchParams.set('search', q);
+  // اضافه کن: ordering، filter و ... اگر خواستی
+  const res = await fetch(u);
+  if (!res.ok) return showError('خطا در دریافت کتاب‌ها');
+  const data = await res.json();
+  renderBooks(data);
+}
+
+function renderBooks(data) {
+  const cont = document.getElementById('booksContainer');
+  cont.innerHTML = '';
+  (data.results || data).forEach(item => {
+    const col = document.createElement('div');
+    col.className = 'col-md-4';
+    col.innerHTML = `
+      <div class="card h-100 shadow-sm" onclick="openDetail(${item.id})">
+        <div class="card-body">
+          <h5 class="card-title">${escapeHtml(item.title || item.name)}</h5>
+          <h6 class="card-subtitle mb-2 text-muted">${escapeHtml(item.author?.name || '')}</h6>
+          <p class="card-text small">${escapeHtml(item.short_description || item.description || '')}</p>
+          <div class="d-flex justify-content-between align-items-center mt-2">
+            <span class="fw-bold">${item.price ? item.price + ' تومان' : ''}</span>
+            <small class="text-muted">${item.category?.name || ''}</small>
+          </div>
+        </div>
+      </div>`;
+    cont.appendChild(col);
+  });
+
+  // pagination (در صورت استفاده از DRF pagination)
+  nextUrl = data.next;
+  prevUrl = data.previous;
+  renderPagination();
+}
+
+function renderPagination() {
+  const pg = document.getElementById('pagination');
+  pg.innerHTML = '';
+  if (!nextUrl && !prevUrl) return;
+  const liPrev = document.createElement('li'); liPrev.className = 'page-item ' + (prevUrl ? '' : 'disabled');
+  liPrev.innerHTML = `<a class="page-link" href="#" onclick="goPage('${prevUrl}')">قبلی</a>`;
+  pg.appendChild(liPrev);
+  const liNext = document.createElement('li'); liNext.className = 'page-item ' + (nextUrl ? '' : 'disabled');
+  liNext.innerHTML = `<a class="page-link" href="#" onclick="goPage('${nextUrl}')">بعدی</a>`;
+  pg.appendChild(liNext);
+}
+
+function goPage(url) {
+  if (!url) return false;
+  fetchBooks(url);
+  return false;
+}
+
+async function openDetail(id) {
+  const res = await fetch(`${LIST_ENDPOINT}${id}/`);
+  if (!res.ok) return showError('خطا در دریافت جزئیات');
+  const item = await res.json();
+  document.getElementById('detailTitle').innerText = item.title || item.name;
+  document.getElementById('detailBody').innerHTML = `
+    <p><strong>نویسنده:</strong> ${escapeHtml(item.author?.name || '-')}</p>
+    <p><strong>دسته:</strong> ${escapeHtml(item.category?.name || '-')}</p>
+    <p><strong>قیمت:</strong> ${item.price ? item.price + ' تومان' : '-'}</p>
+    <p><strong>توضیحات:</strong><br>${escapeHtml(item.description || 'بدون توضیحات')}</p>
+  `;
+  const modal = new bootstrap.Modal(document.getElementById('detailModal'));
+  modal.show();
+}
+
+function showError(msg){ alert(msg); }
+
+function escapeHtml(text){
+  if(!text) return '';
+  return String(text).replace(/[&<>"']/g, function(m){ return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[m]; });
+}
+
+document.getElementById('globalSearch').addEventListener('keyup', (e)=>{
+  clearTimeout(window._searchTimer);
+  window._searchTimer = setTimeout(()=> fetchBooks(), 400);
+});
+
+document.getElementById('refreshBtn').addEventListener('click', ()=> fetchBooks());
+
+/* initial load */
+fetchBooks();
+</script>
+{% endblock %}
